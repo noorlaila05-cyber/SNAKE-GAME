@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Classic Snake Game</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Menggunakan font Inter secara default */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8; /* Background lebih cerah */
+        }
+        /* Mengatur agar Canvas meresponsif di dalam containernya */
+        canvas {
+            border: 4px solid #3b82f6; /* Border biru untuk nuansa modern */
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            margin: 0 auto;
+            display: block;
+        }
+        
+        /* Mobile Controls Styling */
+        .mobile-controls {
+            display: none; /* Sembunyikan secara default di desktop */
+            user-select: none; /* Mencegah pemilihan teks pada tombol */
+        }
+        @media (max-width: 640px) {
+            .mobile-controls {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                padding-top: 1.5rem;
+            }
+        }
+        .control-btn {
+            background-color: #3b82f6; /* Warna tombol biru */
+            color: white;
+            font-size: 1.5rem;
+            font-weight: bold;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px #1d4ed8; /* Efek 3D/shadow */
+            transition: all 0.1s ease;
+            touch-action: manipulation; /* Memperbaiki respon sentuh */
+        }
+        .control-btn:active {
+            box-shadow: 0 2px #1d4ed8;
+            transform: translateY(2px);
+        }
+
+        /* Style untuk Start Screen dan Modal */
+        .full-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .start-card {
+            max-width: 400px;
+            width: 90%;
+            background-color: white;
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            text-align: center;
+        }
+        
+        /* --- Custom Animations for Feedback --- */
+
+        /* Confetti Effect (Balloons) */
+        @keyframes fall {
+            0% { transform: translate(0, -100px) rotate(0deg); opacity: 1; }
+            100% { transform: translate(var(--x), 100vh) rotate(var(--rot)); opacity: 0; }
+        }
+
+        /* Explosion Effect (Boom) */
+        @keyframes explode {
+            0% { transform: scale(0); opacity: 1; }
+            50% { transform: scale(2); opacity: 0.8; }
+            100% { transform: scale(4); opacity: 0; }
+        }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: var(--color);
+            border-radius: 50%;
+            animation: fall 2s ease-out forwards;
+            pointer-events: none;
+        }
+
+        .explosion-shockwave {
+            position: absolute;
+            width: 100px;
+            height: 100px;
+            background: radial-gradient(circle, rgba(255, 165, 0, 1) 0%, rgba(255, 0, 0, 0.5) 50%, rgba(255, 0, 0, 0) 100%);
+            border-radius: 50%;
+            animation: explode 0.7s ease-out forwards;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            pointer-events: none;
+        }
+        
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="game-container" class="relative w-full max-w-lg bg-white p-6 rounded-xl shadow-2xl text-center">
+        <h1 class="text-3xl font-bold mb-4 text-blue-600">🐍 Classic Snake Game (Quiz Mode)</h1>
+        <p class="text-gray-600 mb-6">Jawab kuis setelah makan untuk mendapat skor! **Mode Teleportasi Dinding Aktif**.</p>
+
+        <!-- Score and Status Area -->
+        <div class="flex justify-between items-center mb-4 p-3 bg-blue-50 rounded-lg">
+            <div class="text-lg font-semibold text-gray-700">
+                <span id="playerInfo" class="text-indigo-600 font-bold"></span> | 
+                Score: <span id="score" class="text-blue-600">0</span> | 
+                Food: <span id="foodEaten" class="text-purple-600">0</span>/10
+            </div>
+            <button id="startButton" class="px-4 py-2 bg-green-500 text-white font-bold rounded-lg hover:bg-green-600 transition duration-150 shadow-md">
+                Restart
+            </button>
+        </div>
+
+        <!-- Game Canvas -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Game Over/Information Message -->
+        <div id="messageBox" class="mt-4 p-4 bg-yellow-100 border border-yellow-400 text-yellow-700 rounded-lg hidden">
+            <span id="messageText" class="font-semibold">Press the Restart button to play!</span>
+        </div>
+
+        <!-- Mobile Controls (Optional) -->
+        <div class="mobile-controls space-y-2">
+            <p class="text-gray-600 font-semibold mb-2">Kontrol Mobile</p>
+            <div class="flex justify-center">
+                <button data-direction="UP" class="control-btn p-3 w-16 h-12">↑</button>
+            </div>
+            <div class="flex justify-center space-x-2">
+                <button data-direction="LEFT" class="control-btn p-3 w-16 h-12">←</button>
+                <div class="w-16 h-12"></div> <!-- Placeholder for centering -->
+                <button data-direction="RIGHT" class="control-btn p-3 w-16 h-12">→</button>
+            </div>
+            <div class="flex justify-center">
+                <button data-direction="DOWN" class="control-btn p-3 w-16 h-12">↓</button>
+            </div>
+        </div>
+        
+        <!-- Feedback Overlay (for Correct/Incorrect animations) -->
+        <div id="feedbackOverlay" class="full-overlay hidden pointer-events-none">
+            <div id="feedbackMessage" class="text-white text-4xl font-extrabold p-4 rounded-xl shadow-lg transform scale-100 transition duration-300 z-20"></div>
+            <div id="animationContainer" class="absolute w-full h-full">
+                <!-- Animation elements will be generated here -->
+            </div>
+        </div>
+
+        <!-- START SCREEN (Overlay) -->
+        <div id="startScreen" class="full-overlay">
+            <div class="start-card">
+                <!-- Emoji Ular Lucu -->
+                <div class="mx-auto mb-4 w-24 h-24 flex items-center justify-center text-6xl bg-green-200 rounded-full shadow-lg border-4 border-green-400">
+                    🐍
+                </div>
+                
+                <h2 class="text-3xl font-extrabold text-blue-700 mb-6">Welcome to Quiz Snake!</h2>
+                <div class="space-y-4">
+                    <input type="text" id="playerName" placeholder="Enter Your Name" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" maxlength="15">
+                    <input type="text" id="playerClass" placeholder="Enter Class (Optional)" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500" maxlength="10">
+                    <p class="text-sm text-gray-500 pt-2">Reach 10 Food (100 Score) to Win! Wall collision disabled (Warp Mode).</p>
+                    <button id="startPlayButton" class="w-full py-3 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-200 shadow-lg">
+                        Start Game
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quiz Modal (Overlay) -->
+        <div id="quizModal" class="full-overlay hidden">
+            <div class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-sm text-left">
+                <h3 class="text-xl font-bold mb-4 text-purple-600">📝 English Vocabulary Quiz</h3>
+                <p id="quizQuestion" class="mb-4 text-gray-800 font-medium"></p>
+                <div id="quizOptions" class="space-y-2">
+                    <!-- Options injected by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Win/Game Over Modal (Overlay) -->
+        <div id="resultModal" class="full-overlay hidden">
+            <div class="start-card">
+                <h2 id="resultTitle" class="text-3xl font-extrabold mb-4"></h2>
+                <p id="resultMessage" class="text-lg mb-6 text-gray-700"></p>
+                <p class="text-2xl font-bold mb-6">Final Score: <span id="finalScore" class="text-blue-600">0</span></p>
+                <button id="restartResultButton" class="w-full py-3 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 transition duration-200 shadow-lg">
+                    Play Again
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startButton = document.getElementById('startButton');
+        const scoreDisplay = document.getElementById('score');
+        const foodEatenDisplay = document.getElementById('foodEaten');
+        const playerInfoDisplay = document.getElementById('playerInfo');
+        const messageBox = document.getElementById('messageBox');
+        const messageText = document.getElementById('messageText');
+        const quizModal = document.getElementById('quizModal');
+        const quizQuestionText = document.getElementById('quizQuestion');
+        const quizOptionsContainer = document.getElementById('quizOptions');
+        const startScreen = document.getElementById('startScreen');
+        const startPlayButton = document.getElementById('startPlayButton');
+        const playerNameInput = document.getElementById('playerName');
+        const playerClassInput = document.getElementById('playerClass');
+        const resultModal = document.getElementById('resultModal');
+        const resultTitle = document.getElementById('resultTitle');
+        const resultMessage = document.getElementById('resultMessage');
+        const finalScoreDisplay = document.getElementById('finalScore');
+        const restartResultButton = document.getElementById('restartResultButton');
+        
+        // New feedback elements for animation
+        const feedbackOverlay = document.getElementById('feedbackOverlay');
+        const feedbackMessage = document.getElementById('feedbackMessage');
+        const animationContainer = document.getElementById('animationContainer');
+
+
+        // --- Game Variables ---
+        const TILE_SIZE = 20; // Size of one tile in pixels
+        const GRID_SIZE = 20; // Grid size (20x20)
+        const WIN_COUNT = 10; // Target food count to win
+        canvas.width = TILE_SIZE * GRID_SIZE;
+        canvas.height = TILE_SIZE * GRID_SIZE;
+
+        let snake;
+        let food;
+        let dx;
+        let dy;
+        let score;
+        let foodEaten;
+        let gameLoopInterval;
+        let gameSpeed = 150;
+        let isRunning = false;
+        let nextDx = 1;
+        let nextDy = 0;
+        let isChangingDirection = false;
+        let currentQuiz;
+        let isQuizActive = false;
+        let playerName = "Player"; // Default name
+        let playerClass = "";
+
+        // Fruit Emojis for food
+        const FRUITS = ["🍎", "🍊", "🍋", "🍇", "🍉", "🍓", "🥝", "🍍"];
+        let foodEmoji; // New variable to store the current fruit emoji
+        
+        // Quiz Data - Simple Synonyms and Antonyms
+        const QUIZ_DATA = [
+            // Antonyms (Opposites)
+            { question: "What is the opposite of 'Happy'?", options: ["Joyful", "Angry", "Glad", "Sad"], correct: "Sad" },
+            { question: "The antonym of 'Fast' is...", options: ["Quick", "Swift", "Slow", "Speedy"], correct: "Slow" },
+            { question: "What is the opposite of 'Light' (in weight)?", options: ["Heavy", "Bright", "Dark", "Easy"], correct: "Heavy" },
+            { question: "The opposite of 'Empty' is...", options: ["Hole", "Full", "Open", "Dry"], correct: "Full" },
+            { question: "What is the opposite of 'Up'?", options: ["Over", "Down", "Above", "Side"], correct: "Down" },
+            { question: "The antonym of 'Old' is...", options: ["Ancient", "Young", "Grown", "Tired"], correct: "Young" },
+            
+            // Synonyms (Similar Words)
+            { question: "Which word is similar to 'Big'?", options: ["Tiny", "Small", "Large", "Thin"], correct: "Large" },
+            { question: "Another word for 'Finish' is...", options: ["Start", "Begin", "Complete", "Open"], correct: "Complete" },
+            { question: "Find the synonym for 'Quiet'.", options: ["Loud", "Silent", "Noisy", "Talk"], correct: "Silent" },
+            { question: "Which word means the same as 'Begin'?", options: ["End", "Stop", "Start", "Wait"], correct: "Start" },
+            { question: "A synonym for 'Smart' is...", options: ["Dumb", "Foolish", "Clever", "Simple"], correct: "Clever" },
+            { question: "Which word is similar to 'Gift'?", options: ["Take", "Buy", "Present", "Sell"], correct: "Present" }
+        ];
+
+        // --- Main Functions ---
+
+        function initGame() {
+            // Hide all overlays
+            startScreen.classList.add('hidden');
+            quizModal.classList.add('hidden');
+            resultModal.classList.add('hidden');
+            feedbackOverlay.classList.add('hidden'); // Ensure feedback is hidden
+
+            // Reset game state
+            snake = [
+                { x: 10, y: 10 },
+                { x: 9, y: 10 },
+                { x: 8, y: 10 }
+            ];
+            dx = 1;
+            dy = 0;
+            nextDx = 1;
+            nextDy = 0;
+            score = 0;
+            foodEaten = 0;
+            scoreDisplay.textContent = score;
+            foodEatenDisplay.textContent = foodEaten;
+            gameSpeed = 150;
+            isRunning = true;
+            isQuizActive = false;
+            messageBox.classList.add('hidden');
+
+            // Update player info in the header
+            const classText = playerClass ? ` - ${playerClass}` : '';
+            playerInfoDisplay.textContent = `${playerName}${classText}`;
+            
+            generateFood();
+            
+            if (gameLoopInterval) {
+                clearInterval(gameLoopInterval);
+            }
+            gameLoopInterval = setInterval(gameTick, gameSpeed);
+        }
+
+        function generateFood() {
+            let newFoodPosition;
+            do {
+                newFoodPosition = {
+                    x: Math.floor(Math.random() * GRID_SIZE),
+                    y: Math.floor(Math.random() * GRID_SIZE)
+                };
+            } while (isFoodOnSnake(newFoodPosition));
+            
+            food = newFoodPosition;
+            // Pilih emoji buah secara acak
+            foodEmoji = FRUITS[Math.floor(Math.random() * FRUITS.length)];
+        }
+
+        function isFoodOnSnake(pos) {
+            return snake.some(segment => segment.x === pos.x && segment.y === pos.y);
+        }
+
+        function gameTick() {
+            if (!isRunning) return;
+
+            dx = nextDx;
+            dy = nextDy;
+            isChangingDirection = false;
+
+            let head = { x: snake[0].x + dx, y: snake[0].y + dy };
+
+            // 1. **LOGIC: Wall Teleportation (Warp)**
+            if (head.x < 0) head.x = GRID_SIZE - 1;
+            if (head.x >= GRID_SIZE) head.x = 0;
+            if (head.y < 0) head.y = GRID_SIZE - 1;
+            if (head.y >= GRID_SIZE) head.y = 0;
+
+            // 2. Check Game Over (Self Collision ONLY)
+            if (checkSelfCollision(head)) {
+                gameOver(false, "You crashed into yourself!"); // Game Over due to self collision
+                return;
+            }
+
+            // Tambahkan kepala baru (Ini yang akan dihapus jika quiz salah)
+            snake.unshift(head);
+
+            // 3. Check Eating Food
+            if (head.x === food.x && head.y === food.y) {
+                // Food eaten. Pause Game and display quiz.
+                isRunning = false; 
+                clearInterval(gameLoopInterval);
+                showQuiz();
+                
+                // TIDAK boleh pop() di sini, karena quiz akan menentukan apakah ular tumbuh atau tidak.
+            } else {
+                // Normal movement (remove tail)
+                snake.pop();
+            }
+
+            drawGame();
+        }
+
+        /**
+         * Checks only for collision with the snake's own body.
+         */
+        function checkSelfCollision(head) {
+            // Hit self
+            for (let i = 1; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function gameOver(isWin, reason) {
+            isRunning = false;
+            isQuizActive = false;
+            quizModal.classList.add('hidden');
+            feedbackOverlay.classList.add('hidden');
+            clearInterval(gameLoopInterval);
+
+            finalScoreDisplay.textContent = score;
+            resultModal.classList.remove('hidden');
+
+            if (isWin) {
+                resultTitle.textContent = "🏆 CONGRATULATIONS! YOU WIN! 🏆";
+                resultTitle.classList.remove('text-red-600');
+                resultTitle.classList.add('text-green-600');
+                resultMessage.textContent = `Great job, ${playerName}! You successfully answered 10 questions and reached the maximum score of 100!`;
+                restartResultButton.textContent = "Play Again";
+            } else {
+                resultTitle.textContent = "GAME OVER";
+                resultTitle.classList.remove('text-green-600');
+                resultTitle.classList.add('text-red-600');
+                resultMessage.textContent = `Too bad, ${playerName}. ${reason || 'Try again!'}`;
+                restartResultButton.textContent = "Try Again";
+            }
+
+            // Redraw game to show Game Over position
+            drawGame();
+        }
+
+        function increaseSpeed() {
+            // Increase speed every 5 food items eaten
+            if (foodEaten > 0 && foodEaten % 5 === 0 && gameSpeed > 50) {
+                gameSpeed -= 10;
+            }
+        }
+
+        // --- Quiz Functions ---
+
+        function showQuiz() {
+            isQuizActive = true;
+            // Get a random question
+            const availableQuiz = QUIZ_DATA.filter(q => !q.used); 
+            currentQuiz = availableQuiz.length > 0 ? availableQuiz[Math.floor(Math.random() * availableQuiz.length)] : QUIZ_DATA[Math.floor(Math.random() * QUIZ_DATA.length)];
+            
+            // Mark question as used for this session
+            if (currentQuiz) {
+                currentQuiz.used = true;
+            }
+
+            quizQuestionText.textContent = currentQuiz.question;
+            quizOptionsContainer.innerHTML = ''; // Clear old options
+
+            currentQuiz.options.forEach((option, index) => {
+                const button = document.createElement('button');
+                button.textContent = option;
+                // Tailwind styling for buttons
+                button.className = 'quiz-btn w-full p-3 bg-indigo-100 text-indigo-700 font-semibold rounded-lg hover:bg-indigo-200 transition duration-150 text-left';
+                button.onclick = () => handleQuizAnswer(option);
+                quizOptionsContainer.appendChild(button);
+            });
+
+            quizModal.classList.remove('hidden');
+        }
+
+        /**
+         * Shows the visual feedback animation (Confetti or Explosion).
+         * @param {boolean} isCorrect 
+         */
+        function showFeedbackAnimation(isCorrect) {
+            feedbackOverlay.classList.remove('hidden');
+            animationContainer.innerHTML = '';
+            
+            if (isCorrect) {
+                feedbackMessage.textContent = "CORRECT!";
+                feedbackMessage.classList.remove('bg-red-600');
+                feedbackMessage.classList.add('bg-green-600');
+
+                // Confetti (Balloons) generation
+                const colors = ['#f97316', '#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6'];
+                for (let i = 0; i < 50; i++) {
+                    const confetti = document.createElement('div');
+                    confetti.className = 'confetti';
+                    confetti.style.setProperty('--color', colors[Math.floor(Math.random() * colors.length)]);
+                    // Start confetti from the center of the screen
+                    confetti.style.left = `50%`;
+                    confetti.style.top = `50%`; 
+                    confetti.style.setProperty('--x', `${(Math.random() - 0.5) * 500}px`); // Horizontal drift
+                    confetti.style.setProperty('--rot', `${Math.random() * 720}deg`); // Rotation
+                    animationContainer.appendChild(confetti);
+                }
+
+            } else {
+                feedbackMessage.textContent = "INCORRECT!";
+                feedbackMessage.classList.remove('bg-green-600');
+                feedbackMessage.classList.add('bg-red-600');
+                
+                // Explosion (Boom) generation
+                const shockwave = document.createElement('div');
+                shockwave.className = 'explosion-shockwave';
+                animationContainer.appendChild(shockwave);
+            }
+        }
+
+        function resumeGame(message, isCorrect) {
+            quizModal.classList.add('hidden');
+            isQuizActive = false;
+            
+            // Hide Feedback Animation after a short time
+            setTimeout(() => {
+                feedbackOverlay.classList.add('hidden');
+                // Clear the generated animation elements
+                animationContainer.innerHTML = '';
+            }, 1200); 
+
+            // Display quiz result message in the game message box
+            messageText.textContent = message;
+            messageBox.classList.remove('hidden');
+            messageBox.classList.remove('bg-yellow-100', 'border-yellow-400', 'text-yellow-700', 'bg-red-100', 'border-red-400', 'text-red-700', 'bg-green-100', 'border-green-400', 'text-green-700');
+            
+            if (isCorrect) {
+                messageBox.classList.add('bg-green-100', 'border-green-400', 'text-green-700');
+            } else {
+                messageBox.classList.add('bg-red-100', 'border-red-400', 'text-red-700');
+            }
+
+            // Check win condition after score update
+            if (foodEaten >= WIN_COUNT) {
+                gameOver(true); // Win!
+                return;
+            }
+
+            // Brief delay before resuming the game
+            setTimeout(() => {
+                messageBox.classList.add('hidden');
+                
+                // Resume Game
+                isRunning = true;
+                // Ensure speed is updated if increased
+                gameLoopInterval = setInterval(gameTick, gameSpeed); 
+            }, 1500); // 1.5 second delay
+        }
+
+        function handleQuizAnswer(selectedOption) {
+            // Prevent double clicking
+            document.querySelectorAll('.quiz-btn').forEach(btn => btn.onclick = null);
+
+            const isCorrect = selectedOption === currentQuiz.correct;
+
+            // Show the visual feedback animation immediately
+            showFeedbackAnimation(isCorrect);
+            
+            // --- CORE LOGIC: Score and Food Count Update ---
+            foodEaten++; // Food count increases regardless of correctness (fruit is eaten)
+            foodEatenDisplay.textContent = foodEaten;
+
+            if (isCorrect) {
+                // Correct: +10 points. Snake will keep the new head (it grows).
+                score += 10;
+                
+                increaseSpeed();
+                generateFood(); // New food
+                
+                resumeGame(`Jawaban Benar! Skor +10. Ular Tumbuh! Target: ${foodEaten}/${WIN_COUNT}`, true);
+
+            } else {
+                // Wrong: -5 points. Snake MUST NOT grow, so remove the new head added in gameTick.
+                score -= 5;
+                if (score < 0) score = 0; // Score cannot be negative
+                
+                // Remove the newly added head (no growth effect)
+                snake.shift(); 
+                
+                generateFood(); // New food
+                
+                // Game continues (resumeGame is called)
+                resumeGame(`Jawaban Salah. Jawaban benar: '${currentQuiz.correct}'. Skor -5. Target: ${foodEaten}/${WIN_COUNT}`, false);
+            }
+            scoreDisplay.textContent = score; // Update score display after changes
+        }
+
+        // --- Drawing Functions (Updated for better visuals) ---
+
+        /**
+         * Draws an emoji (text) onto the canvas tile.
+         */
+        function drawEmoji(x, y, emoji) {
+            ctx.font = `${TILE_SIZE - 4}px sans-serif`; // Set font size to fit tile
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const centerX = x * TILE_SIZE + TILE_SIZE / 2;
+            const centerY = y * TILE_SIZE + TILE_SIZE / 2 + 2; 
+            ctx.fillText(emoji, centerX, centerY);
+        }
+
+        /**
+         * Draws a single snake body segment with border/highlight.
+         */
+        function drawSnakeBody(x, y) {
+            const margin = 2; 
+            const size = TILE_SIZE - 2 * margin;
+
+            // 1. Outer color (darker green, serves as a border/shadow)
+            ctx.fillStyle = '#16a34a'; // Dark green
+            ctx.fillRect(x * TILE_SIZE + margin, y * TILE_SIZE + margin, size, size);
+
+            // 2. Inner color (lighter green center)
+            ctx.fillStyle = '#4ade80'; // Medium green
+            ctx.fillRect(x * TILE_SIZE + margin + 1, y * TILE_SIZE + margin + 1, size - 2, size - 2);
+
+            // 3. Highlight (for 3D effect)
+            ctx.fillStyle = '#86efac'; 
+            ctx.fillRect(x * TILE_SIZE + margin + 1, y * TILE_SIZE + margin + 1, size - 2, 2);
+        }
+        
+        /**
+         * Draws the snake head with directional eyes.
+         */
+        function drawSnakeHead(x, y) {
+            const margin = 1;
+            const size = TILE_SIZE - 2 * margin;
+
+            // Head base color (brightest green)
+            ctx.fillStyle = '#10b981'; 
+            ctx.fillRect(x * TILE_SIZE + margin, y * TILE_SIZE + margin, size, size);
+
+            // Eyes (small black circles/dots)
+            ctx.fillStyle = 'black';
+            const eyeSize = 3;
+            const offset = 4; // Distance of eyes from center
+
+            let eye1X, eye1Y, eye2X, eye2Y;
+            
+            // Determine eye position based on current direction (dx, dy)
+            // Moving UP (dy = -1) or DOWN (dy = 1) -> Eyes are horizontal
+            if (dy !== 0) {
+                // Horizontal spacing
+                eye1X = x * TILE_SIZE + TILE_SIZE / 2 - offset; 
+                eye2X = x * TILE_SIZE + TILE_SIZE / 2 + offset; 
+                // Vertical position (slightly towards the direction of movement)
+                eye1Y = eye2Y = y * TILE_SIZE + TILE_SIZE / 2 + (dy * TILE_SIZE / 4); 
+            } 
+            // Moving LEFT (dx = -1) or RIGHT (dx = 1) -> Eyes are vertical
+            else {
+                // Vertical spacing
+                eye1Y = y * TILE_SIZE + TILE_SIZE / 2 - offset; 
+                eye2Y = y * TILE_SIZE + TILE_SIZE / 2 + offset; 
+                // Horizontal position (slightly towards the direction of movement)
+                eye1X = eye2X = x * TILE_SIZE + TILE_SIZE / 2 + (dx * TILE_SIZE / 4); 
+            }
+            
+            // Draw eyes (small circles)
+            ctx.beginPath();
+            ctx.arc(eye1X, eye1Y, eyeSize / 2, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.arc(eye2X, eye2Y, eyeSize / 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawGame() {
+            // Clear canvas using a dark checkered pattern
+            for(let r=0; r < GRID_SIZE; r++) {
+                for(let c=0; c < GRID_SIZE; c++) {
+                    ctx.fillStyle = (r + c) % 2 === 0 ? '#1f2937' : '#111827'; // Dark checkered pattern
+                    ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                }
+            }
+
+            // Draw Food (Emoji)
+            drawEmoji(food.x, food.y, foodEmoji);
+
+            // Draw Snake
+            snake.forEach((segment, index) => {
+                if (index === 0) {
+                    drawSnakeHead(segment.x, segment.y);
+                } else {
+                    drawSnakeBody(segment.x, segment.y);
+                }
+            });
+        }
+
+
+        // --- Input and Event Listeners ---
+
+        function changeDirection(newDx, newDy) {
+            // Only allow direction change when running, not quizzing, and not reversing 180 degrees
+            if (isRunning && !isChangingDirection && !isQuizActive) {
+                if ((newDx !== -dx && newDx !== 0) || (newDy !== -dy && newDy !== 0)) {
+                    nextDx = newDx;
+                    nextDy = newDy;
+                    isChangingDirection = true;
+                }
+            }
+        }
+
+        document.addEventListener('keydown', (event) => {
+            if (!isRunning && event.key !== ' ' && !isQuizActive) return;
+
+            switch (event.key) {
+                case 'ArrowLeft':
+                    changeDirection(-1, 0);
+                    break;
+                case 'ArrowUp':
+                    changeDirection(0, -1);
+                    break;
+                case 'ArrowRight':
+                    changeDirection(1, 0);
+                    break;
+                case 'ArrowDown':
+                    changeDirection(0, 1);
+                    break;
+                case ' ': // Spacebar for quick restart from Game Over/Win screen
+                    if (!isRunning && !isQuizActive && resultModal.classList.contains('hidden')) {
+                        // If game hasn't started, start from the start screen
+                        if (startScreen.classList.contains('hidden')) initGame();
+                    } else if (!isRunning && !isQuizActive) {
+                        // If on Win/GameOver screen
+                        startScreen.classList.remove('hidden');
+                        resultModal.classList.add('hidden');
+                        drawGame(); 
+                    }
+                    break;
+            }
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) {
+                event.preventDefault();
+            }
+        });
+
+        // UI Button Event Listeners
+        startButton.addEventListener('click', () => {
+            // Show Start Screen when "Restart" button is clicked from within the game
+            startScreen.classList.remove('hidden');
+            if (gameLoopInterval) clearInterval(gameLoopInterval);
+            isRunning = false;
+        });
+
+        startPlayButton.addEventListener('click', () => {
+            // Get player input and start game
+            const name = playerNameInput.value.trim();
+            playerName = name || "Player";
+            playerClass = playerClassInput.value.trim();
+            initGame();
+        });
+
+        restartResultButton.addEventListener('click', () => {
+            // Return to Start Screen from Result Modal
+            startScreen.classList.remove('hidden');
+            resultModal.classList.add('hidden');
+            drawGame();
+        });
+
+        // Mobile controls event listeners
+        document.querySelectorAll('.control-btn').forEach(button => {
+            // Use 'mousedown' (for desktop mouse click) and 'touchstart' (for mobile touch)
+            const eventStart = 'ontouchstart' in window ? 'touchstart' : 'mousedown';
+            
+            button.addEventListener(eventStart, (event) => {
+                event.preventDefault(); // Prevent accidental scrolling/zoom on touch
+                if (!isQuizActive && isRunning) {
+                    const direction = event.currentTarget.dataset.direction;
+                    switch (direction) {
+                        case 'UP':
+                            changeDirection(0, -1);
+                            break;
+                        case 'DOWN':
+                            changeDirection(0, 1);
+                            break;
+                        case 'LEFT':
+                            changeDirection(-1, 0);
+                            break;
+                        case 'RIGHT':
+                            changeDirection(1, 0);
+                            break;
+                    }
+                }
+            });
+        });
+
+        // --- Initialization on Page Load ---
+        window.onload = function() {
+            // Show Start Screen on initial load
+            drawGame();
+            startScreen.classList.remove('hidden');
+        };
+
+    </script>
+</body>
+</html>
